@@ -74,7 +74,7 @@ document.addEventListener('click', (e) => {
 
     // Stepper jumlah di keranjang (kirim form PATCH)
     const step = e.target.closest('[data-qty-step]');
-    if (step) {
+    if (step && !step.closest('[data-order-panel]')) {
         const form = step.closest('form');
         const input = form.querySelector('input[name="qty"]');
         const max = Number(step.dataset.qtyMax || 99);
@@ -128,9 +128,38 @@ function initKatalog() {
         c.addEventListener('click', (e) => {
             if (e.target.closest('a')) return;
             select(c.dataset.selectProduct);
+            document.getElementById('menu-detail')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
         }),
     );
     panels.forEach((p) => p.addEventListener('change', () => recalc(p)));
+
+    // Tambah ke pesanan tanpa refresh halaman: panel kanan langsung ter-update
+    panels.forEach((p) =>
+        p.addEventListener('submit', async (e) => {
+            const api = window.matchaOrderPanel;
+            if (!api) return; // tanpa panel: biarkan submit biasa
+            e.preventDefault();
+            const btn = p.querySelector('button[type="submit"]');
+            if (btn?.disabled) return;
+            const before = api.count();
+            btn.disabled = true;
+            try {
+                const res = await fetch(p.action, { method: 'POST', body: new FormData(p), credentials: 'same-origin' });
+                if (!res.ok && !res.redirected) throw new Error('http ' + res.status);
+                await api.refresh();
+                if (api.count() > before) {
+                    api.toast('Ditambahkan ke pesanan ✓');
+                    api.flash();
+                } else {
+                    api.toast('Gagal menambahkan, stok mungkin tidak cukup.', true);
+                }
+            } catch (err) {
+                api.toast('Gagal menambahkan. Periksa koneksi lalu coba lagi.', true);
+            } finally {
+                btn.disabled = false;
+            }
+        }),
+    );
 
     const wanted = new URLSearchParams(location.search).get('produk');
     const first = root.querySelector('[data-select-product]');
@@ -496,7 +525,223 @@ function initCheckout() {
     sync(false);
 }
 
+
+// ---------------------------------------------------------------------------
+// Panel "Pesanan Saya": pembatas antar-pesanan + update tanpa refresh
+// ---------------------------------------------------------------------------
+const BATCH_KEY = 'matcha_order_batches';
+
+const batchStore = {
+    read() {
+        try {
+            const d = JSON.parse(localStorage.getItem(BATCH_KEY));
+            if (d && typeof d.n === 'number' && d.rows && typeof d.rows === 'object') return d;
+        } catch (err) { /* abaikan */ }
+        return { n: 1, rows: {} };
+    },
+    write(d) {
+        try { localStorage.setItem(BATCH_KEY, JSON.stringify(d)); } catch (err) { /* abaikan */ }
+    },
+    // Buang id yang sudah tidak ada di keranjang; reset kalau keranjang kosong.
+    sync(ids) {
+        if (!ids.length) {
+            const fresh = { n: 1, rows: {} };
+            this.write(fresh);
+            return fresh;
+        }
+        const d = this.read();
+        Object.keys(d.rows).forEach((id) => { if (!ids.includes(id)) delete d.rows[id]; });
+        this.write(d);
+        return d;
+    },
+    // Menu yang belum punya nomor pesanan = menu baru. Commit = jadikan satu pesanan.
+    pending(ids) {
+        const d = this.sync(ids);
+        return ids.filter((id) => !(id in d.rows));
+    },
+    commit(ids) {
+        const d = this.sync(ids);
+        const pending = ids.filter((id) => !(id in d.rows));
+        if (pending.length) {
+            pending.forEach((id) => { d.rows[id] = d.n; });
+            d.n += 1;
+            this.write(d);
+        }
+        return pending.length;
+    },
+};
+
+// Susun ulang <li data-order-row> dalam list menjadi grup per pesanan, dengan pembatas.
+function applyBatches(list) {
+    if (!list) return;
+    const rows = [...list.querySelectorAll('li[data-order-row]')];
+    list.querySelectorAll('li[data-batch-head]').forEach((h) => h.remove());
+    if (!rows.length) return;
+
+    const d = batchStore.sync(rows.map((r) => r.dataset.rowId));
+    const groups = new Map();
+    rows.forEach((r) => {
+        const key = r.dataset.rowId in d.rows ? d.rows[r.dataset.rowId] : d.n;
+        if (!groups.has(key)) groups.set(key, []);
+        groups.get(key).push(r);
+    });
+    const keys = [...groups.keys()].sort((a, b) => a - b);
+
+    list.innerHTML = '';
+    keys.forEach((key, i) => {
+        if (keys.length > 1) {
+            const isNew = i === keys.length - 1;
+            const head = document.createElement('li');
+            head.dataset.batchHead = '';
+            head.setAttribute('role', 'presentation');
+            head.className = 'flex items-center gap-2 pt-2 first:pt-0';
+            head.innerHTML =
+                '<span class="h-px flex-1 border-t border-dashed border-matcha-300"></span>' +
+                `<span class="flex items-center gap-1.5 rounded-full ${isNew ? 'bg-matcha-700 text-white' : 'bg-matcha-100 text-matcha-800'} px-3 py-1 text-[11px] font-bold">` +
+                `<i class="bi ${isNew ? 'bi-stars' : 'bi-check2-circle'}"></i>Pesanan ${i + 1}${isNew ? ' · Menu baru' : ''}</span>` +
+                '<span class="h-px flex-1 border-t border-dashed border-matcha-300"></span>';
+            list.appendChild(head);
+        }
+        groups.get(key).forEach((r) => list.appendChild(r));
+    });
+}
+
+function initOrderPanel() {
+    const money = (v) => 'Rp ' + Math.round(v).toLocaleString('id-ID');
+    const panel = document.querySelector('[data-order-panel]');
+
+    // Halaman keranjang & checkout: cukup beri pembatas
+    document.querySelectorAll('ul[data-order-page]').forEach(applyBatches);
+    const cartList = document.querySelector('ul[data-order-page="cart"]');
+    if (cartList) {
+        // Melihat keranjang = pesanan sudah "dikunci"; menu yang ditambah setelahnya jadi pesanan baru.
+        const ids = [...cartList.querySelectorAll('li[data-order-row]')].map((r) => r.dataset.rowId);
+        const lock = () => batchStore.commit(ids);
+        window.addEventListener('pagehide', lock);
+        document.querySelector('[data-order-add-more]')?.addEventListener('click', lock);
+        document.querySelector('a[href*="checkout"]')?.addEventListener('click', lock);
+    }
+    if (!document.querySelector('[data-compact-source]') && !panel) return;
+
+    // Toast kecil
+    const toast = (msg, isError = false) => {
+        let t = document.getElementById('order-toast');
+        if (!t) {
+            t = document.createElement('div');
+            t.id = 'order-toast';
+            t.setAttribute('role', 'status');
+            document.body.appendChild(t);
+        }
+        t.className = `fixed bottom-5 left-1/2 z-50 -translate-x-1/2 rounded-full px-5 py-2.5 text-sm font-semibold text-white shadow-lift transition-all duration-300 ${isError ? 'bg-red-600' : 'bg-matcha-900'}`;
+        t.textContent = msg;
+        t.style.opacity = '1';
+        clearTimeout(t._timer);
+        t._timer = setTimeout(() => { t.style.opacity = '0'; }, 2600);
+    };
+
+    if (!panel) return;
+
+    const el = {
+        loading: panel.querySelector('[data-order-loading]'),
+        empty: panel.querySelector('[data-order-empty]'),
+        list: panel.querySelector('[data-order-items]'),
+        count: panel.querySelector('[data-order-count]'),
+        subtotal: panel.querySelector('[data-order-subtotal]'),
+        total: panel.querySelector('[data-order-total]'),
+        commit: panel.querySelector('[data-order-commit]'),
+        hint: panel.querySelector('[data-order-hint]'),
+        cartLink: panel.querySelector('[data-order-cart-link]'),
+    };
+    let currentCount = 0;
+
+    const render = (doc) => {
+        const src = doc.querySelector('[data-compact-source]');
+        const rows = src ? [...src.querySelectorAll('li[data-order-row]')] : [];
+        currentCount = Number(src?.dataset.count || 0);
+        const subtotal = Number(src?.dataset.subtotal || 0);
+
+        el.list.innerHTML = '';
+        rows.forEach((r) => el.list.appendChild(document.importNode(r, true)));
+        applyBatches(el.list);
+
+        el.loading.hidden = true;
+        el.empty.hidden = rows.length > 0;
+        el.list.hidden = rows.length === 0;
+        el.count.textContent = `${currentCount} item`;
+        el.subtotal.textContent = money(subtotal);
+        el.total.textContent = money(subtotal);
+
+        const pending = batchStore.pending(rows.map((r) => r.dataset.rowId)).length;
+        el.commit.disabled = pending === 0;
+        el.hint.textContent = pending
+            ? `${pending} menu baru siap ditambahkan ke pesananmu.`
+            : rows.length
+                ? 'Pilih menu lain untuk menambah pesanan baru.'
+                : 'Tambahkan menu dulu, lalu tekan Tambah Pesanan.';
+        el.cartLink.hidden = rows.length === 0;
+    };
+
+    const refresh = async () => {
+        const res = await fetch(panel.dataset.source, { credentials: 'same-origin', headers: { Accept: 'text/html' } });
+        if (!res.ok) throw new Error('http ' + res.status);
+        const doc = new DOMParser().parseFromString(await res.text(), 'text/html');
+        render(doc);
+    };
+
+    const send = async (form) => {
+        panel.classList.add('opacity-70', 'pointer-events-none');
+        try {
+            await fetch(form.action, { method: 'POST', body: new FormData(form), credentials: 'same-origin' });
+            await refresh();
+        } catch (err) {
+            toast('Gagal memperbarui pesanan.', true);
+        } finally {
+            panel.classList.remove('opacity-70', 'pointer-events-none');
+        }
+    };
+
+    panel.addEventListener('click', (e) => {
+        const step = e.target.closest('[data-qty-step]');
+        if (step && !step.disabled) {
+            const form = step.closest('form');
+            const input = form.querySelector('input[name="qty"]');
+            const max = Number(step.dataset.qtyMax || 99);
+            const next = Math.min(max, Math.max(1, Number(input.value) + Number(step.dataset.qtyStep)));
+            if (next !== Number(input.value)) {
+                input.value = next;
+                send(form);
+            }
+        }
+    });
+    panel.addEventListener('submit', (e) => {
+        e.preventDefault();
+        send(e.target);
+    });
+
+    el.commit.addEventListener('click', () => {
+        const ids = [...el.list.querySelectorAll('li[data-order-row]')].map((r) => r.dataset.rowId);
+        batchStore.commit(ids);
+        window.location.href = panel.dataset.cartUrl;
+    });
+
+    window.matchaOrderPanel = {
+        refresh,
+        count: () => currentCount,
+        toast,
+        flash: () => {
+            panel.classList.add('ring-2', 'ring-matcha-400');
+            setTimeout(() => panel.classList.remove('ring-2', 'ring-matcha-400'), 900);
+        },
+    };
+
+    refresh().catch(() => {
+        el.loading.hidden = true;
+        el.empty.hidden = false;
+    });
+}
+
 document.addEventListener('DOMContentLoaded', () => {
+    initOrderPanel();
     initCheckout();
     initKatalog();
     initFilterKategori();
