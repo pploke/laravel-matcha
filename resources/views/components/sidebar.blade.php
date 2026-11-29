@@ -3,11 +3,13 @@
 @php
     $user = auth()->user();
     $initial = strtoupper(mb_substr($user?->name ?? 'U', 0, 1));
+    // Di role admin logo hanya tampilan (tidak ada link ke beranda)
+    $logoLink = ! ($user && $user->isAdmin());
     $isActive = fn ($item) => request()->routeIs($item['active'] ?? '__none__');
 @endphp
 
 <div class="flex h-full flex-col">
-    <div class="px-5 pb-4 pt-5"><x-logo /></div>
+    <div class="px-5 pb-4 pt-5"><x-logo :link="$logoLink" /></div>
 
     <nav class="flex-1 space-y-1 overflow-y-auto px-3 pb-4">
         @foreach ($nav as $item)

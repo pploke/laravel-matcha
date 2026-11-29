@@ -216,11 +216,24 @@
                         </div>
                     @endguest
 
-                    <div class="card-soft p-5">
-                        <h3 class="text-sm font-bold text-matcha-900">Ringkasan</h3>
-                        <dl class="mt-4 space-y-2 text-sm">
+                    <div class="rounded-3xl border border-matcha-100 bg-white p-5 shadow-soft lg:sticky lg:top-20">
+                        <div class="flex items-center justify-between">
+                            <h3 class="text-base font-extrabold text-matcha-900">Pesanan Saya</h3>
+                            <a href="{{ route('cart.index') }}" class="text-xs font-semibold text-matcha-700 no-underline hover:underline">
+                                {{ collect($rows)->sum('qty') }} item · Ubah
+                            </a>
+                        </div>
+
+                        {{-- Daftar menu; pembatas antar-pesanan disisipkan JS --}}
+                        <ul data-order-items data-order-page="checkout" class="mt-4 max-h-80 space-y-2 overflow-y-auto pr-0.5">
+                            @foreach ($rows as $row)
+                                <x-order-item :row="$row" :editable="false" />
+                            @endforeach
+                        </ul>
+
+                        <dl class="mt-4 space-y-2 border-t border-dashed border-matcha-200 pt-4 text-sm">
                             <div class="flex justify-between">
-                                <dt class="text-stone-500">{{ collect($rows)->sum('qty') }} item pesanan</dt>
+                                <dt class="text-stone-500">Subtotal</dt>
                                 <dd class="font-semibold">Rp {{ number_format($subtotal, 0, ',', '.') }}</dd>
                             </div>
                             <div class="flex justify-between">
@@ -240,21 +253,12 @@
                                 </dd>
                             </div>
                         </dl>
-                        <div class="mt-4 flex items-center justify-between border-t border-matcha-100 pt-4">
-                            <span class="text-sm font-semibold text-matcha-900">Total pembayaran</span>
-                            <span class="text-lg font-extrabold text-matcha-700" data-total>Rp {{ number_format($initialTotal, 0, ',', '.') }}</span>
+                        <div class="mt-4 flex items-center justify-between border-t border-dashed border-matcha-200 pt-4">
+                            <span class="text-xs font-extrabold uppercase tracking-wide text-matcha-900">Total</span>
+                            <span class="text-xl font-extrabold text-matcha-900" data-total>Rp {{ number_format($initialTotal, 0, ',', '.') }}</span>
                         </div>
 
-                        <ul class="mt-4 space-y-1.5 border-t border-matcha-100 pt-4 text-xs text-stone-500">
-                            @foreach ($rows as $row)
-                                <li class="flex justify-between gap-2">
-                                    <span class="truncate">{{ $row['qty'] }}× {{ $row['name'] }}</span>
-                                    <span class="shrink-0">Rp {{ number_format((int) $row['subtotal'], 0, ',', '.') }}</span>
-                                </li>
-                            @endforeach
-                        </ul>
-
-                        <button type="submit" class="btn-matcha mt-4 w-full">
+                        <button type="submit" class="btn-matcha mt-5 w-full !rounded-full !bg-matcha-700 !py-3.5 !text-sm !font-bold hover:!bg-matcha-800">
                             <i class="bi bi-bag-check"></i> <span data-submit-label>Buat Pesanan</span>
                         </button>
                         <p data-shipping-submit-error hidden class="mt-2 text-center text-xs font-semibold text-rose-600"></p>
