@@ -42,6 +42,7 @@ class Navigation
                     ['label' => 'Mingguan', 'url' => route('admin.reports.weekly'), 'active' => 'admin.reports.weekly'],
                     ['label' => 'Bulanan', 'url' => route('admin.reports.monthly'), 'active' => 'admin.reports.monthly'],
                     ['label' => 'Produk Terlaris', 'url' => route('admin.best-sellers.index'), 'active' => 'admin.best-sellers.*'],
+                    ['label' => 'Laporan Laba', 'url' => route('admin.profit.index'), 'active' => 'admin.profit.*'],
                 ],
             ],
         ];

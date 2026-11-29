@@ -161,6 +161,8 @@ class CheckoutController extends Controller
                 'sweetness' => $row['sweetness'] ?? $row['sweet'] ?? null,
                 'note' => $row['note'] ?? null,
                 'unit_price' => $unitPrice,
+                // PRK-128: snapshot HPP saat pesanan dibuat, tidak berubah walau HPP produk diubah nanti.
+                'cost_price' => (int) $product->cost_price,
             ];
         }
 
