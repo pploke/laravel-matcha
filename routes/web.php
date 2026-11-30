@@ -87,10 +87,7 @@ Route::post('/payments/midtrans/notification', [PaymentController::class, 'notif
 |--------------------------------------------------------------------------
 */
 Route::prefix('shipping')->group(function () {
-    Route::get('/destinations', [ShippingController::class, 'destinations'])
-        ->middleware('throttle:20,1');
-
-    Route::get('/rates', [ShippingController::class, 'rates'])
+    Route::get('/estimate', [ShippingController::class, 'estimate'])
         ->middleware('throttle:30,1');
 });
 
@@ -120,6 +117,7 @@ Route::prefix('admin')
         Route::get('/pesanan/{order}/struk', [AdminOrderController::class, 'receipt'])->name('orders.receipt');
         Route::patch('/pesanan/{order}/status', [AdminOrderController::class, 'updateStatus'])->name('orders.status');
         Route::patch('/pesanan/{order}/lunas', [AdminOrderController::class, 'markPaid'])->name('orders.paid');
+        Route::patch('/pesanan/{order}/pengantaran', [AdminOrderController::class, 'updateDeliveryStatus'])->name('orders.delivery');
         Route::get('/laporan-penjualan', [ReportController::class, 'daily'])
             ->name('reports.daily');
         Route::get('/laporan-penjualan/mingguan', [ReportController::class, 'weekly'])
