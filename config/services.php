@@ -59,12 +59,4 @@ return [
         ],
     ],
 
-    'rajaongkir' => [
-        'base_url' => env('RAJAONGKIR_BASE_URL', 'https://rajaongkir.komerce.id/api/v1'),
-        'api_key' => env('RAJAONGKIR_API_KEY'),
-        'origin_id' => env('RAJAONGKIR_ORIGIN_ID'),
-        'origin_label' => env('RAJAONGKIR_ORIGIN_LABEL'),
-        'cache_ttl' => env('RAJAONGKIR_CACHE_TTL', 600),
-    ],
-
 ];

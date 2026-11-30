@@ -177,7 +177,7 @@ function initFilterKategori() {
     });
 }
 
-// Checkout: antar/ambil, cari tujuan, ambil tarif kurir, lalu hitung ulang total
+// Checkout: antar/ambil, peta titik pengantaran, dan ongkir berbasis jarak rute
 function initCheckout() {
     const form = document.getElementById('checkout-form');
     if (!form) return;
@@ -186,24 +186,18 @@ function initCheckout() {
     const fields = document.getElementById('checkout-fields');
 
     const el = {
-        destinationSearch: form.querySelector('[data-destination-search]'),
-        destinationResults: form.querySelector('[data-destination-results]'),
-        destinationSelected: form.querySelector('[data-destination-selected]'),
-        destinationSelectedLabel: form.querySelector('[data-destination-selected-label]'),
-        destinationClear: form.querySelector('[data-destination-clear]'),
-        destinationId: form.querySelector('[data-shipping-destination-id]'),
-        destinationLabel: form.querySelector('[data-shipping-destination-label]'),
-        postalCode: form.querySelector('[data-shipping-postal-code]'),
-        courier: form.querySelector('[data-shipping-courier]'),
-        service: form.querySelector('[data-shipping-service]'),
-        ratesPanel: form.querySelector('[data-rates-panel]'),
-        ratesHint: form.querySelector('[data-rates-hint]'),
-        ratesLoading: form.querySelector('[data-rates-loading]'),
-        ratesEmpty: form.querySelector('[data-rates-empty]'),
-        ratesError: form.querySelector('[data-rates-error]'),
-        ratesErrorMessage: form.querySelector('[data-rates-error-message]'),
-        ratesRetry: form.querySelector('[data-rates-retry]'),
-        ratesList: form.querySelector('[data-rates-list]'),
+        map: form.querySelector('[data-shipping-map]'),
+        useLocation: form.querySelector('[data-use-location]'),
+        mapHint: form.querySelector('[data-map-hint]'),
+        latInput: form.querySelector('[data-customer-lat-input]'),
+        lngInput: form.querySelector('[data-customer-lng-input]'),
+        loading: form.querySelector('[data-estimate-loading]'),
+        ok: form.querySelector('[data-estimate-ok]'),
+        distance: form.querySelector('[data-estimate-distance]'),
+        eta: form.querySelector('[data-estimate-eta]'),
+        breakdown: form.querySelector('[data-estimate-breakdown]'),
+        reject: form.querySelector('[data-estimate-reject]'),
+        rejectMessage: form.querySelector('[data-estimate-reject-message]'),
         shippingLabel: form.querySelector('[data-shipping-label]'),
         submitError: form.querySelector('[data-shipping-submit-error]'),
         submitButton: form.querySelector('button[type="submit"]'),
@@ -220,27 +214,32 @@ function initCheckout() {
         BANK_TRANSFER: 'Kamu akan diarahkan ke Midtrans untuk pembayaran Virtual Account setelah pesanan dibuat.',
     };
 
-    let searchTimer = null;
-    let searchController = null;
-    let ratesController = null;
-    let selectedDestination = null;
-    let selectedRate = null;
-    let lastResults = [];
+    let mapApi = null;
+    let shippingEstimate = null;
+    let estimateTimer = null;
+    let estimateController = null;
     let submitLabel = 'Buat Pesanan';
 
     const hide = (node) => { if (node) node.hidden = true; };
     const show = (node) => { if (node) node.hidden = false; };
-    const escapeHtml = (value) => String(value ?? '').replace(/[&<>"']/g, (ch) => ({
-        '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#039;',
-    }[ch]));
-    const csrfToken = () => document.querySelector('meta[name="csrf-token"]')?.content || '';
     const isAntar = () => (form.querySelector('[data-type]:checked')?.value || 'antar') === 'antar';
 
     const setButtonLoading = (loading) => {
         if (!el.submitButton) return;
-        el.submitButton.disabled = loading;
+
+        // Pesanan antar hanya bisa disubmit setelah server mengembalikan estimasi valid.
+        const locked = isAntar() && shippingEstimate === null;
+        const disabled = loading || locked;
+
+        el.submitButton.disabled = disabled;
+        el.submitButton.setAttribute('aria-disabled', String(disabled));
+
         const label = el.submitButton.querySelector('[data-submit-label]');
-        if (label) label.textContent = loading ? 'Memproses...' : submitLabel;
+        if (label) {
+            label.textContent = loading
+                ? 'Memproses...'
+                : locked ? 'Tentukan Lokasi Pengantaran' : submitLabel;
+        }
     };
 
     const showSubmitError = (message) => {
@@ -249,20 +248,54 @@ function initCheckout() {
         show(el.submitError);
     };
 
+    const setEstimateState = (state, payload) => {
+        [el.loading, el.ok, el.reject].forEach(hide);
+
+        if (state === 'loading') {
+            show(el.loading);
+            return;
+        }
+        if (state === 'reject' || state === 'error') {
+            if (el.rejectMessage) el.rejectMessage.textContent = payload || 'Lokasi ini di luar jangkauan pengantaran.';
+            show(el.reject);
+            return;
+        }
+        if (state !== 'ok') return;
+
+        const distance = Number(payload.distance_km || 0);
+        const billable = Number(payload.billable_km || 0);
+        const fee = Number(payload.shipping_fee || 0);
+
+        if (el.distance) el.distance.textContent = `${distance.toFixed(1).replace('.', ',')} km`;
+        if (el.eta) el.eta.textContent = `± ${payload.estimated_minutes} menit`;
+        if (el.breakdown) {
+            el.breakdown.textContent = billable > 0
+                ? `Gratis 3 km pertama · ${billable} km × Rp 2.000 = ${money(fee)}`
+                : 'Gratis untuk jarak sampai 3 km';
+        }
+        show(el.ok);
+    };
+
     const sync = (animate) => {
         const antar = isAntar();
         const method = form.querySelector('[data-payment-method]:checked')?.value || 'CASH';
         const isCash = method === 'CASH';
-        const shipping = antar && selectedRate ? Number(selectedRate.cost) : 0;
+        const shipping = antar && shippingEstimate ? Number(shippingEstimate.shipping_fee) : 0;
 
         form.querySelectorAll('[data-antar]').forEach((node) => (node.hidden = !antar));
         form.querySelectorAll('[data-ambil]').forEach((node) => (node.hidden = antar));
         form.querySelectorAll('[data-label-antar]').forEach((node) => (node.hidden = !antar));
         form.querySelectorAll('[data-label-ambil]').forEach((node) => (node.hidden = antar));
-        document.getElementById('address').required = antar;
+
+        const address = document.getElementById('address');
+        if (address) address.required = antar;
+        const detail = document.getElementById('customer_address_detail');
+        if (detail) detail.required = antar;
 
         if (el.shippingLabel) {
-            el.shippingLabel.textContent = !antar ? 'Gratis' : (selectedRate ? money(shipping) : 'Belum dipilih');
+            el.shippingLabel.textContent = !antar
+                ? 'Gratis'
+                : (shippingEstimate ? money(shipping) : 'Belum dihitung');
         }
         form.querySelector('[data-type-label]').textContent = antar ? 'Diantar' : 'Ambil sendiri';
         form.querySelector('[data-total]').textContent = money(subtotal + shipping);
@@ -279,221 +312,131 @@ function initCheckout() {
         }
     };
 
-    const resetShipping = () => {
-        if (searchController) { searchController.abort(); searchController = null; }
-        if (ratesController) { ratesController.abort(); ratesController = null; }
-        clearTimeout(searchTimer);
-        selectedDestination = null;
-        selectedRate = null;
-        lastResults = [];
-        [el.destinationId, el.destinationLabel, el.postalCode, el.courier, el.service].forEach((node) => {
-            if (node) node.value = '';
-        });
-        if (el.ratesList) el.ratesList.innerHTML = '';
-        [el.destinationResults, el.destinationSelected, el.ratesLoading, el.ratesEmpty, el.ratesError, el.submitError]
-            .forEach(hide);
-        if (el.ratesHint) el.ratesHint.textContent = 'Pilih tujuan terlebih dahulu.';
-    };
+    const requestEstimate = async () => {
+        const lat = Number(el.latInput?.value);
+        const lng = Number(el.lngInput?.value);
+        if (!Number.isFinite(lat) || !Number.isFinite(lng)) return;
 
-    const setRatesState = (state, message) => {
-        [el.ratesLoading, el.ratesEmpty, el.ratesError].forEach(hide);
-        if (state === 'loading') {
-            show(el.ratesLoading);
-            if (el.ratesHint) el.ratesHint.textContent = 'Menghubungi kurir...';
-        } else if (state === 'empty') {
-            show(el.ratesEmpty);
-            if (el.ratesHint) el.ratesHint.textContent = 'Tidak ada layanan';
-        } else if (state === 'error') {
-            if (el.ratesErrorMessage) el.ratesErrorMessage.textContent = message || 'Gagal memuat tarif.';
-            show(el.ratesError);
-            if (el.ratesHint) el.ratesHint.textContent = 'Gagal memuat';
-        }
-    };
+        if (estimateController) estimateController.abort();
+        estimateController = new AbortController();
+        const controller = estimateController;
 
-    const renderRates = (rates, oldCourier, oldService) => {
-        if (!el.ratesList) return;
-        el.ratesList.innerHTML = '';
-
-        rates.forEach((rate, index) => {
-            const courier = String(rate.courier || '');
-            const service = String(rate.service || '');
-            const cost = Number(rate.cost || 0);
-            const etdText = String(rate.etd || '').replace(/\s*days?\s*$/i, '').trim();
-            const label = document.createElement('label');
-            label.className = 'flex cursor-pointer items-center justify-between gap-3 rounded-xl border border-matcha-200 bg-white px-3 py-2.5 transition hover:border-matcha-500 hover:bg-matcha-50/50';
-            label.innerHTML = `
-                <span class="flex min-w-0 items-center gap-2.5">
-                    <input type="radio" name="shipping_option" class="accent-matcha-700" data-rate-radio
-                        data-courier="${escapeHtml(courier)}" data-service="${escapeHtml(service)}"
-                        data-cost="${cost}" data-etd="${escapeHtml(rate.etd || '')}">
-                    <span class="min-w-0">
-                        <span class="block text-sm font-semibold text-matcha-900">${escapeHtml(rate.courier_name || courier.toUpperCase())} &middot; ${escapeHtml(rate.service_name || service)}</span>
-                        <span class="block text-[11px] text-stone-500">Estimasi ${escapeHtml(etdText || '-')} hari</span>
-                    </span>
-                </span>
-                <span class="shrink-0 text-sm font-bold text-matcha-700">${money(cost)}</span>`;
-            el.ratesList.appendChild(label);
-        });
-
-        const restore = [...el.ratesList.querySelectorAll('[data-rate-radio]')]
-            .find((radio) => radio.dataset.courier === oldCourier && radio.dataset.service === oldService);
-        if (restore) {
-            restore.checked = true;
-            restore.dispatchEvent(new Event('change', { bubbles: true }));
-        }
-    };
-
-    const loadRates = async () => {
-        if (!selectedDestination || !el.ratesList) return;
-        if (ratesController) ratesController.abort();
-        ratesController = new AbortController();
-        const controller = ratesController;
-        const oldCourier = el.courier?.value || '';
-        const oldService = el.service?.value || '';
-        selectedRate = null;
-        if (el.courier) el.courier.value = '';
-        if (el.service) el.service.value = '';
-        el.ratesList.innerHTML = '';
-        hide(el.submitError);
-        setRatesState('loading');
+        shippingEstimate = null;
+        setEstimateState('loading');
         sync(false);
 
         try {
-            const params = new URLSearchParams({ type: 'antar', destination_id: selectedDestination.id });
-            const response = await fetch(`/shipping/rates?${params.toString()}`, {
-                headers: { Accept: 'application/json', 'X-CSRF-TOKEN': csrfToken() },
+            const params = new URLSearchParams({
+                type: 'antar',
+                lat: String(lat),
+                lng: String(lng),
+            });
+            const response = await fetch(`/shipping/estimate?${params.toString()}`, {
+                headers: { Accept: 'application/json', 'X-Requested-With': 'XMLHttpRequest' },
                 signal: controller.signal,
             });
             const payload = await response.json().catch(() => ({}));
-            if (!response.ok) throw new Error(payload.message || 'Gagal memuat tarif pengiriman.');
 
-            const rates = Array.isArray(payload.rates) ? payload.rates : [];
-            if (!rates.length) {
-                setRatesState('empty');
+            if (!response.ok) {
+                const message = response.status === 422
+                    ? (payload.message || 'Lokasi ini di luar jangkauan pengantaran.')
+                    : 'Gagal menghitung ongkir. Silakan coba lagi.';
+                setEstimateState('reject', message);
                 sync(false);
                 return;
             }
 
-            renderRates(rates, oldCourier, oldService);
-            [el.ratesLoading, el.ratesEmpty, el.ratesError].forEach(hide);
-            if (el.ratesHint) el.ratesHint.textContent = `${rates.length} layanan tersedia`;
+            shippingEstimate = payload;
+            setEstimateState('ok', payload);
+            hide(el.submitError);
             sync(false);
         } catch (error) {
             if (error.name === 'AbortError') return;
-            setRatesState('error', error.message);
+            shippingEstimate = null;
+            setEstimateState('error', 'Gagal menghitung ongkir. Silakan coba lagi.');
             sync(false);
         }
     };
 
-    const renderDestinations = (items) => {
-        if (!el.destinationResults) return;
-        el.destinationResults.innerHTML = '';
-        lastResults = items;
-        if (!items.length) {
-            const empty = document.createElement('p');
-            empty.className = 'px-3 py-2 text-xs text-stone-500';
-            empty.textContent = 'Tujuan tidak ditemukan. Coba kata kunci lain.';
-            el.destinationResults.appendChild(empty);
-            show(el.destinationResults);
-            return;
-        }
-        items.forEach((item, index) => {
-            const button = document.createElement('button');
-            button.type = 'button';
-            button.className = 'flex w-full flex-col items-start rounded-lg px-3 py-2 text-left text-xs transition hover:bg-matcha-50';
-            button.dataset.destinationIndex = String(index);
-            button.innerHTML = `<span class="font-semibold text-matcha-900">${escapeHtml(item.label)}</span>
-                <span class="text-stone-500">${escapeHtml(item.zip_code || '')}</span>`;
-            el.destinationResults.appendChild(button);
-        });
-        show(el.destinationResults);
+    const scheduleEstimate = (lat, lng) => {
+        if (el.latInput) el.latInput.value = String(lat);
+        if (el.lngInput) el.lngInput.value = String(lng);
+        clearTimeout(estimateTimer);
+        estimateTimer = setTimeout(requestEstimate, 500);
     };
 
-    el.destinationSearch?.addEventListener('input', (event) => {
-        const query = event.target.value.trim();
-        clearTimeout(searchTimer);
-        if (query.length < 3) {
-            if (searchController) { searchController.abort(); searchController = null; }
-            hide(el.destinationResults);
+    const handlePoint = (lat, lng) => {
+        if (mapApi) mapApi.setPoint(lat, lng);
+        scheduleEstimate(lat, lng);
+    };
+
+    // Peta dimuat malas hanya di halaman checkout yang punya container peta.
+    if (el.map) {
+        const store = {
+            lat: Number(el.map.dataset.storeLat),
+            lng: Number(el.map.dataset.storeLng),
+        };
+        const initialLat = Number(el.map.dataset.initialLat);
+        const initialLng = Number(el.map.dataset.initialLng);
+        const hasInitial = Number.isFinite(initialLat)
+            && Number.isFinite(initialLng)
+            && Boolean(el.latInput?.value);
+
+        import('./shipping-map')
+            .then(({ createShippingMap }) => {
+                mapApi = createShippingMap({
+                    mapEl: el.map,
+                    store,
+                    initial: hasInitial ? { lat: initialLat, lng: initialLng } : null,
+                    onPointChange: handlePoint,
+                });
+                if (isAntar()) mapApi.invalidateSize();
+                if (hasInitial) requestEstimate();
+                if (el.mapHint) el.mapHint.textContent = 'Klik peta atau geser pin untuk memilih lokasi.';
+            })
+            .catch(() => {
+                el.map.innerHTML = '<div class="flex h-full items-center justify-center px-4 text-center text-xs text-stone-500">Peta gagal dimuat. Gunakan tombol “Gunakan Lokasi Saya”.</div>';
+                if (el.mapHint) el.mapHint.textContent = 'Peta tidak tersedia; gunakan geolokasi.';
+            });
+    }
+
+    el.useLocation?.addEventListener('click', () => {
+        if (!navigator.geolocation) {
+            if (el.mapHint) el.mapHint.textContent = 'Browser tidak mendukung geolokasi.';
             return;
         }
-        searchTimer = setTimeout(async () => {
-            if (searchController) searchController.abort();
-            searchController = new AbortController();
-            const controller = searchController;
-            try {
-                const response = await fetch(`/shipping/destinations?q=${encodeURIComponent(query)}`, {
-                    headers: { Accept: 'application/json', 'X-CSRF-TOKEN': csrfToken() },
-                    signal: controller.signal,
-                });
-                const payload = await response.json().catch(() => ({}));
-                if (!response.ok) throw new Error(payload.message || 'Gagal mencari tujuan.');
-                renderDestinations(Array.isArray(payload.data) ? payload.data : []);
-            } catch (error) {
-                if (error.name === 'AbortError') return;
-                hide(el.destinationResults);
-                showSubmitError('Gagal mencari tujuan pengiriman.');
-            }
-        }, 500);
+        if (el.mapHint) el.mapHint.textContent = 'Mencari lokasi...';
+        navigator.geolocation.getCurrentPosition(
+            (position) => {
+                const { latitude, longitude } = position.coords;
+                if (el.mapHint) {
+                    el.mapHint.textContent = `Lokasi: ${latitude.toFixed(5)}, ${longitude.toFixed(5)}`;
+                }
+                handlePoint(latitude, longitude);
+            },
+            () => {
+                if (el.mapHint) el.mapHint.textContent = 'Lokasi gagal diambil. Izinkan akses lokasi lalu coba lagi.';
+            },
+            { enableHighAccuracy: true, timeout: 10000 }
+        );
     });
 
-    el.destinationResults?.addEventListener('click', (event) => {
-        const button = event.target.closest('[data-destination-index]');
-        if (!button) return;
-        const item = lastResults[Number(button.dataset.destinationIndex)];
-        if (!item) return;
-        selectedDestination = {
-            id: String(item.id || ''),
-            label: String(item.label || ''),
-            zip_code: String(item.zip_code || ''),
-        };
-        if (el.destinationId) el.destinationId.value = selectedDestination.id;
-        if (el.destinationLabel) el.destinationLabel.value = selectedDestination.label;
-        if (el.postalCode) el.postalCode.value = selectedDestination.zip_code;
-        if (el.destinationSelectedLabel) el.destinationSelectedLabel.textContent = selectedDestination.label;
-        show(el.destinationSelected);
-        hide(el.destinationResults);
-        if (el.destinationSearch) el.destinationSearch.value = '';
-        hide(el.submitError);
-        loadRates();
-    });
-
-    el.destinationClear?.addEventListener('click', () => {
-        resetShipping();
-        if (el.destinationSearch) { el.destinationSearch.value = ''; el.destinationSearch.focus(); }
-        sync(false);
-    });
-
-    el.ratesList?.addEventListener('change', (event) => {
-        const radio = event.target.closest('[data-rate-radio]');
-        if (!radio) return;
-        selectedRate = {
-            courier: radio.dataset.courier,
-            service: radio.dataset.service,
-            cost: Number(radio.dataset.cost),
-            etd: radio.dataset.etd || '',
-        };
-        if (el.courier) el.courier.value = selectedRate.courier;
-        if (el.service) el.service.value = selectedRate.service;
-        hide(el.submitError);
-        sync(false);
-    });
-
-    el.ratesRetry?.addEventListener('click', loadRates);
-
-    document.addEventListener('click', (event) => {
-        if (!el.destinationResults || el.destinationResults.hidden) return;
-        if (event.target.closest('[data-destination-search]') || event.target.closest('[data-destination-results]')) return;
-        hide(el.destinationResults);
-    });
-
-    // Guard submit: antar wajib punya tujuan + layanan. Idempotensi tetap dijaga server.
+    // Guard submit: antar wajib punya titik lokasi dan estimasi yang valid.
     form.addEventListener('submit', (event) => {
-        if (isAntar() && (!el.destinationId?.value || !el.courier?.value || !el.service?.value)) {
-            event.preventDefault();
-            showSubmitError('Pilih tujuan pengiriman dan layanan kurir terlebih dahulu.');
-            el.ratesPanel?.scrollIntoView({ behavior: 'smooth', block: 'center' });
-            return;
+        if (isAntar()) {
+            const lat = Number(el.latInput?.value);
+            const lng = Number(el.lngInput?.value);
+            if (!Number.isFinite(lat) || !Number.isFinite(lng)) {
+                event.preventDefault();
+                showSubmitError('Tentukan titik lokasi pengantaran di peta terlebih dahulu.');
+                el.map?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+                return;
+            }
+            if (!shippingEstimate) {
+                event.preventDefault();
+                showSubmitError(el.rejectMessage?.textContent || 'Tunggu hasil perhitungan ongkir terlebih dahulu.');
+                return;
+            }
         }
         if (form.dataset.submitting === '1') {
             event.preventDefault();
@@ -504,23 +447,19 @@ function initCheckout() {
     });
 
     form.querySelectorAll('[data-type]').forEach((radio) => radio.addEventListener('change', () => {
-        if (radio.checked && radio.value === 'ambil') resetShipping();
+        if (radio.checked) {
+            if (radio.value === 'antar') {
+                requestAnimationFrame(() => mapApi?.focus());
+            } else {
+                clearTimeout(estimateTimer);
+                if (estimateController) estimateController.abort();
+                shippingEstimate = null;
+                setEstimateState('idle');
+            }
+        }
         sync(true);
     }));
     form.querySelectorAll('[data-payment-method]').forEach((radio) => radio.addEventListener('change', () => sync(false)));
-
-    // Pulihkan pilihan saat validasi server mengembalikan halaman checkout.
-    const oldDestinationId = el.destinationId?.value || '';
-    if (oldDestinationId && isAntar()) {
-        selectedDestination = {
-            id: oldDestinationId,
-            label: el.destinationLabel?.value || oldDestinationId,
-            zip_code: el.postalCode?.value || '',
-        };
-        if (el.destinationSelectedLabel) el.destinationSelectedLabel.textContent = selectedDestination.label;
-        show(el.destinationSelected);
-        loadRates();
-    }
 
     sync(false);
 }

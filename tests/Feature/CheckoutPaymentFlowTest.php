@@ -147,7 +147,7 @@ class CheckoutPaymentFlowTest extends TestCase
         $response = $this->withSession(['cart' => $cart, 'checkout_tokens' => [$token]])->post('/checkout', [
             'name' => 'Budi',
             'phone' => '08123456789',
-            // Ongkir antar sekarang dihitung dinamis via RajaOngkir dan diuji
+            // Ongkir antar sekarang dihitung dari jarak rute dan diuji
             // di ShippingCheckoutTest; fokus test ini adalah alur pembayaran tunai.
             'type' => 'ambil',
             'pickup' => 'Secepatnya (± 15 menit)',

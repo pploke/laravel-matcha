@@ -198,6 +198,26 @@
                             <dd class="font-semibold text-stone-900">Rp {{ number_format($order->shipping_fee, 0, ',', '.') }}</dd>
                         </div>
                     @endif
+                    @if($order->delivery_type === 'antar')
+                        @if($order->distance_km !== null)
+                            <div class="flex justify-between">
+                                <dt class="text-stone-500">Jarak rute</dt>
+                                <dd class="font-semibold text-stone-900">{{ number_format((float) $order->distance_km, 1, ',', '.') }} km</dd>
+                            </div>
+                        @endif
+                        @if($order->estimated_minutes !== null)
+                            <div class="flex justify-between">
+                                <dt class="text-stone-500">Estimasi tiba</dt>
+                                <dd class="font-semibold text-stone-900">± {{ $order->estimated_minutes }} menit</dd>
+                            </div>
+                        @endif
+                        @if($order->delivery_status)
+                            <div class="flex justify-between">
+                                <dt class="text-stone-500">Status pengantaran</dt>
+                                <dd class="font-semibold text-stone-900">{{ $order->delivery_status_label }}</dd>
+                            </div>
+                        @endif
+                    @endif
                 </dl>
                 <div class="mt-3 flex items-center justify-between border-t border-dashed border-matcha-200 pt-3">
                     <span class="text-xs font-extrabold uppercase tracking-wide text-matcha-900">Total Tagihan</span>

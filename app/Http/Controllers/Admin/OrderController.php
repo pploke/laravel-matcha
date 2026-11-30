@@ -111,6 +111,28 @@ class OrderController extends Controller
         });
     }
 
+    /** Admin memajukan status pengantaran: menunggu_kurir -> sedang_diantar -> selesai. */
+    public function updateDeliveryStatus(Request $request, Order $order)
+    {
+        $data = $request->validate([
+            'delivery_status' => ['required', 'in:'.implode(',', array_keys(Order::DELIVERY_STATUS_LABELS))],
+        ], [
+            'delivery_status.required' => 'Status pengantaran wajib dipilih.',
+            'delivery_status.in' => 'Status pengantaran tidak valid.',
+        ]);
+
+        if ($order->delivery_type !== 'antar') {
+            return back()->with('error', 'Status pengantaran hanya berlaku untuk pesanan diantar.');
+        }
+
+        $order->update([
+            'delivery_status' => $data['delivery_status'],
+            'delivery_status_updated_at' => now(),
+        ]);
+
+        return back()->with('success', 'Status pengantaran berhasil diperbarui menjadi '.$order->delivery_status_label.'.');
+    }
+
     /**
      * Menandai pesanan tunai sebagai lunas secara manual oleh admin.
      * Pesanan tunai tidak memiliki baris pembayaran Midtrans.

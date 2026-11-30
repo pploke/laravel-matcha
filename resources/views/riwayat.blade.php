@@ -107,6 +107,13 @@
                         <div class="text-xs text-stone-500">
                             <div class="font-semibold text-stone-600">{{ $kind === 'ambil' ? 'Ambil sendiri' : 'Diantar' }}</div>
                             <div class="mt-0.5">{{ $order->shipping_address }}</div>
+                            @if ($kind === 'antar' && $order->distance_km !== null)
+                                <div class="mt-1 text-[11px] font-semibold text-matcha-700">
+                                    <i class="bi bi-signpost-split"></i>
+                                    {{ number_format((float) $order->distance_km, 1, ',', '.') }} km · ± {{ $order->estimated_minutes }} menit
+                                </div>
+                                <div class="mt-0.5 text-[11px] text-stone-500">Status: {{ $order->delivery_status_label }}</div>
+                            @endif
                             <div class="mt-1">{{ $order->customer_name }} · {{ $order->customer_phone }}</div>
                         </div>
                         <dl class="space-y-1">

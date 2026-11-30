@@ -6,7 +6,7 @@ use App\Models\Order;
 use App\Models\Product;
 use App\Services\CartService;
 use App\Services\Payment\MidtransService;
-use App\Services\RajaOngkirService;
+use App\Services\RouteDistanceService;
 use App\Services\StockService;
 use Illuminate\Database\QueryException;
 use Illuminate\Http\Request;
@@ -18,7 +18,7 @@ use Illuminate\Validation\ValidationException;
 class CheckoutController extends Controller
 {
     public function __construct(
-        private readonly RajaOngkirService $rajaOngkir
+        private readonly RouteDistanceService $routeDistance
     ) {}
 
     private const PICKUP_OPTIONS = [
@@ -31,10 +31,12 @@ class CheckoutController extends Controller
     {
         $rows = $cart->rows();
         $subtotal = $cart->subtotal();
-        // Ongkir dihitung dinamis setelah tujuan & layanan dipilih di halaman checkout.
+        // Ongkir dihitung di server dari jarak rute, setelah titik lokasi dipilih.
         $ongkir = 0;
         $pickupOptions = self::PICKUP_OPTIONS;
-        $originLabel = config('services.rajaongkir.origin_label', '');
+        $originLabel = config('shipping.store.label');
+        $storeLat = config('shipping.store.lat');
+        $storeLng = config('shipping.store.lng');
 
         // Token sekali pakai untuk mencegah dua submit membuat dua pesanan.
         // Disimpan juga di session agar token buatan sembarangan ditolak.
@@ -49,7 +51,9 @@ class CheckoutController extends Controller
             'ongkir',
             'pickupOptions',
             'checkoutToken',
-            'originLabel'
+            'originLabel',
+            'storeLat',
+            'storeLng'
         ));
     }
 
@@ -61,11 +65,9 @@ class CheckoutController extends Controller
             'type' => ['required', 'in:antar,ambil'],
             'address' => ['required_if:type,antar', 'nullable', 'string', 'max:500'],
             'pickup' => ['nullable', 'string', 'max:100'],
-            'shipping_destination_id' => ['required_if:type,antar', 'nullable', 'string', 'max:100'],
-            'shipping_destination_label' => ['nullable', 'string', 'max:255'],
-            'shipping_postal_code' => ['nullable', 'string', 'max:20'],
-            'shipping_courier' => ['required_if:type,antar', 'nullable', 'string', 'max:50'],
-            'shipping_service' => ['required_if:type,antar', 'nullable', 'string', 'max:50'],
+            'customer_lat' => ['required_if:type,antar', 'nullable', 'numeric', 'between:-90,90'],
+            'customer_lng' => ['required_if:type,antar', 'nullable', 'numeric', 'between:-180,180'],
+            'customer_address_detail' => ['required_if:type,antar', 'nullable', 'string', 'max:255'],
             'checkout_token' => ['required', 'uuid'],
             'payment_method' => ['required', 'in:' . implode(',', [
                 Order::PAYMENT_METHOD_CASH,
@@ -76,9 +78,9 @@ class CheckoutController extends Controller
             'name.required' => 'Nama penerima wajib diisi.',
             'phone.required' => 'Nomor telepon wajib diisi.',
             'address.required_if' => 'Alamat wajib diisi untuk pesanan diantar.',
-            'shipping_destination_id.required_if' => 'Tujuan pengiriman wajib dipilih.',
-            'shipping_courier.required_if' => 'Kurir wajib dipilih.',
-            'shipping_service.required_if' => 'Layanan pengiriman wajib dipilih.',
+            'customer_lat.required_if' => 'Titik lokasi pengantaran wajib ditentukan di peta.',
+            'customer_lng.required_if' => 'Titik lokasi pengantaran wajib ditentukan di peta.',
+            'customer_address_detail.required_if' => 'Patokan alamat wajib diisi untuk pesanan diantar.',
             'checkout_token.required' => 'Token checkout tidak ditemukan. Muat ulang halaman checkout.',
             'checkout_token.uuid' => 'Token checkout tidak valid.',
             'payment_method.required' => 'Metode pembayaran wajib dipilih.',
@@ -108,7 +110,6 @@ class CheckoutController extends Controller
         // Hitung ulang harga di server (tidak mempercayai harga dari session/klien)
         $itemsData = [];
         $subtotal = 0;
-        $totalWeightGrams = 0;
 
         foreach ($rows as $row) {
             $product = Product::with('variants')->find($row['product_id']);
@@ -148,11 +149,6 @@ class CheckoutController extends Controller
             $quantity = (int) $row['qty'];
             $subtotal += $unitPrice * $quantity;
 
-            // Berat dihitung server-side dari data produk; klien tidak boleh menentukannya.
-            // Produk makanan/minuman memakai fallback 500 gram per satuan.
-            $unitWeight = (int) ($product->weight_grams ?: 500);
-            $totalWeightGrams += max(1, $unitWeight) * $quantity;
-
             // Menyiapkan data item dengan sweetness dan note dari keranjang
             $itemsData[] = [
                 'product_id' => $product->id,
@@ -166,61 +162,40 @@ class CheckoutController extends Controller
             ];
         }
 
-        // Metadata pengiriman selalu berasal dari server. Nilai shipping_* dari
-        // klien hanya dipakai sebagai kunci pencocokan tarif, bukan sebagai harga.
+        // Ongkir, jarak, dan ETA selalu dihitung ulang di server dari koordinat.
+        // Klien tidak pernah mengirim nominal ongkir yang dipercaya.
         $shippingFee = 0;
         $shippingData = [
-            'shipping_courier' => null,
-            'shipping_service' => null,
-            'shipping_etd' => null,
-            'shipping_destination_id' => null,
-            'shipping_destination_label' => null,
-            'shipping_weight_grams' => 0,
-            'shipping_postal_code' => null,
+            'customer_lat' => null,
+            'customer_lng' => null,
+            'customer_address_detail' => null,
+            'distance_km' => null,
+            'estimated_minutes' => null,
+            'delivery_status' => null,
+            'delivery_status_updated_at' => null,
         ];
 
         if ($data['type'] === 'antar') {
-            $courier = Str::lower(trim((string) $data['shipping_courier']));
-            $service = Str::lower(trim((string) $data['shipping_service']));
+            $estimate = $this->routeDistance->estimate(
+                (float) $data['customer_lat'],
+                (float) $data['customer_lng']
+            );
 
-            try {
-                $rates = $this->rajaOngkir->getRates(
-                    (string) $data['shipping_destination_id'],
-                    $totalWeightGrams,
-                    [$courier]
-                );
-            } catch (\Throwable $e) {
-                Log::warning('Gagal mengambil tarif RajaOngkir saat checkout', [
-                    'destination' => $data['shipping_destination_id'],
-                    'weight_grams' => $totalWeightGrams,
-                    'error' => $e->getMessage(),
-                ]);
-
+            if (! $estimate['in_range']) {
                 throw ValidationException::withMessages([
-                    'shipping_service' => 'Ongkir sementara tidak dapat dihitung. Silakan coba lagi.',
+                    'customer_lat' => $estimate['message'],
                 ]);
             }
 
-            $matchedRate = collect($rates)->first(function (array $rate) use ($courier, $service) {
-                return Str::lower((string) ($rate['courier'] ?? '')) === $courier
-                    && Str::lower((string) ($rate['service'] ?? '')) === $service;
-            });
-
-            if (! $matchedRate) {
-                throw ValidationException::withMessages([
-                    'shipping_service' => 'Layanan pengiriman tidak tersedia untuk tujuan ini. Silakan pilih layanan lain.',
-                ]);
-            }
-
-            $shippingFee = max(0, (int) ($matchedRate['cost'] ?? 0));
+            $shippingFee = $estimate['shipping_fee'];
             $shippingData = [
-                'shipping_courier' => (string) ($matchedRate['courier'] ?? $courier),
-                'shipping_service' => (string) ($matchedRate['service'] ?? $service),
-                'shipping_etd' => (string) ($matchedRate['etd'] ?? '') ?: null,
-                'shipping_destination_id' => (string) $data['shipping_destination_id'],
-                'shipping_destination_label' => $data['shipping_destination_label'] ?? null,
-                'shipping_weight_grams' => $totalWeightGrams,
-                'shipping_postal_code' => $data['shipping_postal_code'] ?? null,
+                'customer_lat' => (float) $data['customer_lat'],
+                'customer_lng' => (float) $data['customer_lng'],
+                'customer_address_detail' => $data['customer_address_detail'],
+                'distance_km' => $estimate['distance_km'],
+                'estimated_minutes' => $estimate['estimated_minutes'],
+                'delivery_status' => Order::DELIVERY_STATUS_WAITING,
+                'delivery_status_updated_at' => now(),
             ];
         }
 

@@ -27,6 +27,18 @@ class Order extends Model
         self::STATUS_CANCELLED => 'Dibatalkan',
     ];
 
+    public const DELIVERY_STATUS_WAITING = 'menunggu_kurir';
+
+    public const DELIVERY_STATUS_ON_THE_WAY = 'sedang_diantar';
+
+    public const DELIVERY_STATUS_DELIVERED = 'selesai';
+
+    public const DELIVERY_STATUS_LABELS = [
+        self::DELIVERY_STATUS_WAITING => 'Menunggu Kurir',
+        self::DELIVERY_STATUS_ON_THE_WAY => 'Sedang Diantar',
+        self::DELIVERY_STATUS_DELIVERED => 'Selesai',
+    ];
+
     public const PAYMENT_METHOD_CASH = 'CASH';
 
     public const PAYMENT_METHOD_QRIS = 'QRIS';
@@ -93,14 +105,14 @@ class Order extends Model
         'cancelled_at',
         'notes',
         'checkout_token',
-        'shipping_courier',
-        'shipping_service',
-        'shipping_etd',
-        'shipping_destination_id',
-        'shipping_destination_label',
-        'shipping_weight_grams',
+        'customer_lat',
+        'customer_lng',
+        'customer_address_detail',
+        'distance_km',
+        'estimated_minutes',
+        'delivery_status',
+        'delivery_status_updated_at',
         'tracking_number',
-        'shipping_postal_code',
         'stock_deducted_at',
         'stock_restored_at',
     ];
@@ -118,7 +130,11 @@ class Order extends Model
             'cancelled_at' => 'datetime',
             'stock_deducted_at' => 'datetime',
             'stock_restored_at' => 'datetime',
-            'shipping_weight_grams' => 'integer',
+            'customer_lat' => 'float',
+            'customer_lng' => 'float',
+            'distance_km' => 'float',
+            'estimated_minutes' => 'integer',
+            'delivery_status_updated_at' => 'datetime',
         ];
     }
 
@@ -140,6 +156,11 @@ class Order extends Model
     public function getStatusLabelAttribute(): string
     {
         return self::STATUS_LABELS[$this->order_status] ?? $this->order_status;
+    }
+
+    public function getDeliveryStatusLabelAttribute(): string
+    {
+        return self::DELIVERY_STATUS_LABELS[$this->delivery_status] ?? '—';
     }
 
     public function getPaymentMethodLabelAttribute(): string
