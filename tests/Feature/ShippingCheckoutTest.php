@@ -6,6 +6,7 @@ use App\Models\Order;
 use App\Models\Product;
 use App\Services\CartService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Http\Client\Request;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Str;
@@ -15,21 +16,20 @@ class ShippingCheckoutTest extends TestCase
 {
     use RefreshDatabase;
 
-    private const RATE_URL = 'https://rajaongkir.komerce.id/api/v1/calculate/domestic-cost';
+    private const ORS_URL = 'https://api.openrouteservice.org/v2/directions/driving-car';
 
     protected function setUp(): void
     {
         parent::setUp();
 
         config([
-            'services.rajaongkir.base_url' => 'https://rajaongkir.komerce.id/api/v1',
-            'services.rajaongkir.api_key' => 'test-api-key',
-            'services.rajaongkir.origin_id' => '70284',
-            'services.rajaongkir.origin_label' => 'KAMAL, KAMAL, BANGKALAN, JAWA TIMUR, 69162',
-            'services.rajaongkir.cache_ttl' => 600,
+            'shipping.ors.url' => self::ORS_URL,
+            'shipping.ors.key' => 'test-ors-key',
+            'shipping.ors.retries' => 0,
         ]);
 
         Cache::flush();
+        Http::preventStrayRequests();
     }
 
     private function createProduct(array $overrides = []): Product
@@ -66,139 +66,82 @@ class ShippingCheckoutTest extends TestCase
             'pickup' => $type === 'ambil' ? 'Secepatnya (± 15 menit)' : null,
             'checkout_token' => $token,
             'payment_method' => Order::PAYMENT_METHOD_CASH,
-            'shipping_destination_id' => '46720',
-            'shipping_destination_label' => 'ARJOSARI, BLIMBING, MALANG, JAWA TIMUR, 65126',
-            'shipping_postal_code' => '65126',
-            'shipping_courier' => 'jne',
-            'shipping_service' => 'REG',
+            'customer_lat' => $type === 'antar' ? -7.10 : null,
+            'customer_lng' => $type === 'antar' ? 112.80 : null,
+            'customer_address_detail' => $type === 'antar' ? 'Depan masjid' : null,
         ], $overrides);
     }
 
-    private function fakeSuccessfulRate(int $cost = 16000): void
+    private function fakeRoute(float $km = 10.0, int $minutes = 25): void
     {
         Http::fake([
-            self::RATE_URL => Http::response([
-                'data' => [[
-                    'code' => 'jne',
-                    'name' => 'JNE',
-                    'service' => 'REG',
-                    'description' => 'Reguler',
-                    'cost' => $cost,
-                    'etd' => '2-3',
+            self::ORS_URL => Http::response([
+                'routes' => [[
+                    'summary' => [
+                        'distance' => (int) round($km * 1000),
+                        'duration' => $minutes * 60,
+                    ],
                 ]],
-            ], 200),
+            ]),
         ]);
     }
 
-    public function test_pickup_rates_endpoint_returns_free_without_external_api(): void
+    public function test_pickup_checkout_sets_zero_fee_and_skips_ors(): void
     {
         Http::fake();
 
-        $response = $this->getJson('/shipping/rates?type=ambil');
-
-        $response->assertOk()
-            ->assertJson([
-                'type' => 'ambil',
-                'weight_grams' => 0,
-                'shipping_fee' => 0,
-                'label' => 'Gratis',
-            ]);
-
-        Http::assertNothingSent();
-    }
-
-    public function test_pickup_checkout_sets_zero_fee_and_skips_rajaongkir(): void
-    {
-        Http::fake();
-
-        $product = $this->createProduct(['base_price' => 45000, 'weight_grams' => 500]);
+        $product = $this->createProduct(['base_price' => 45000]);
         $token = $this->newToken();
         $this->seedCart($product, 2);
 
         $this->post('/checkout', $this->payload($token, 'ambil', [
             'shipping_fee' => 50000,
-            'shipping_weight_grams' => 2000,
+            'customer_lat' => -7.10,
+            'customer_lng' => 112.80,
         ]))->assertRedirect();
 
         Http::assertNothingSent();
 
         $order = Order::firstOrFail();
         $this->assertSame(0, (int) $order->shipping_fee);
-        $this->assertSame(0, (int) $order->shipping_weight_grams);
-        $this->assertNull($order->shipping_courier);
-        $this->assertNull($order->shipping_service);
-        $this->assertNull($order->shipping_destination_id);
-        $this->assertNull($order->shipping_etd);
+        $this->assertNull($order->customer_lat);
+        $this->assertNull($order->customer_lng);
+        $this->assertNull($order->customer_address_detail);
+        $this->assertNull($order->distance_km);
+        $this->assertNull($order->estimated_minutes);
+        $this->assertNull($order->delivery_status);
         $this->assertSame(90000, (int) $order->total_amount);
     }
 
-    public function test_delivery_checkout_rejects_invalid_service_with_error_bag(): void
+    public function test_delivery_checkout_recalculates_fee_and_stores_route_metadata(): void
     {
-        $this->fakeSuccessfulRate();
-
-        $product = $this->createProduct(['name' => 'Matcha Latte Mix', 'base_price' => 30000]);
-        $token = $this->newToken();
-        $this->seedCart($product, 1);
-
-        $this->from('/checkout')->post('/checkout', $this->payload($token, 'antar', [
-            'shipping_service' => 'LAYANAN_TIDAK_VALID',
-        ]))
-            ->assertRedirect('/checkout')
-            ->assertSessionHasErrors(['shipping_service']);
-
-        $this->assertSame(0, Order::count());
-    }
-
-    public function test_delivery_checkout_calculates_weight_and_fee_on_server_and_ignores_client_values(): void
-    {
-        $this->fakeSuccessfulRate(16000);
+        $this->fakeRoute(10.0, 25);
 
         $product = $this->createProduct(['name' => 'Ceremonial Matcha Tin', 'base_price' => 60000]);
         $token = $this->newToken();
-        // 3 * 500 = 1500 gram dihitung di server; subtotal = 3 * 60000 = 180000
         $this->seedCart($product, 3);
 
         $this->post('/checkout', $this->payload($token, 'antar', [
             'shipping_fee' => 100,
-            'shipping_weight_grams' => 10,
+            'distance_km' => 999,
         ]))->assertRedirect();
 
-        Http::assertSent(function ($request) {
-            return str_contains($request->url(), '/calculate/domestic-cost')
-                && (int) ($request['weight'] ?? 0) === 1500
-                && (string) ($request['destination'] ?? '') === '46720';
-        });
+        Http::assertSent(fn (Request $request) => $request->url() === self::ORS_URL);
 
         $order = Order::firstOrFail();
-        $this->assertSame(16000, (int) $order->shipping_fee);
-        $this->assertSame(1500, (int) $order->shipping_weight_grams);
-        $this->assertSame('jne', $order->shipping_courier);
-        $this->assertSame('REG', $order->shipping_service);
-        $this->assertSame('46720', $order->shipping_destination_id);
-        $this->assertSame('65126', $order->shipping_postal_code);
-        $this->assertSame('2-3', $order->shipping_etd);
+        $this->assertSame(14000, (int) $order->shipping_fee);
+        $this->assertSame(10.0, (float) $order->distance_km);
+        $this->assertSame(25, (int) $order->estimated_minutes);
+        $this->assertSame(-7.1, (float) $order->customer_lat);
+        $this->assertSame(112.8, (float) $order->customer_lng);
+        $this->assertSame('Depan masjid', $order->customer_address_detail);
+        $this->assertSame(Order::DELIVERY_STATUS_WAITING, $order->delivery_status);
+        $this->assertNotNull($order->delivery_status_updated_at);
         $this->assertSame(180000, (int) $order->subtotal);
-        $this->assertSame(180000 + 16000, (int) $order->total_amount);
+        $this->assertSame(194000, (int) $order->total_amount);
     }
 
-    public function test_delivery_checkout_returns_form_error_when_rajaongkir_fails(): void
-    {
-        Http::fake([
-            self::RATE_URL => Http::response(['message' => 'server error'], 500),
-        ]);
-
-        $product = $this->createProduct();
-        $token = $this->newToken();
-        $this->seedCart($product, 1);
-
-        $this->from('/checkout')->post('/checkout', $this->payload($token))
-            ->assertRedirect('/checkout')
-            ->assertSessionHasErrors(['shipping_service']);
-
-        $this->assertSame(0, Order::count());
-    }
-
-    public function test_delivery_checkout_requires_destination_courier_and_service(): void
+    public function test_delivery_checkout_rejects_point_outside_bangkalan(): void
     {
         Http::fake();
 
@@ -207,24 +150,43 @@ class ShippingCheckoutTest extends TestCase
         $this->seedCart($product, 1);
 
         $this->from('/checkout')->post('/checkout', $this->payload($token, 'antar', [
-            'shipping_destination_id' => null,
-            'shipping_courier' => null,
-            'shipping_service' => null,
+            'customer_lat' => -7.50,
+            'customer_lng' => 112.80,
+        ]))
+            ->assertRedirect('/checkout')
+            ->assertSessionHasErrors(['customer_lat']);
+
+        Http::assertNothingSent();
+        $this->assertSame(0, Order::count());
+    }
+
+    public function test_delivery_checkout_requires_coordinates_and_address_detail(): void
+    {
+        Http::fake();
+
+        $product = $this->createProduct();
+        $token = $this->newToken();
+        $this->seedCart($product, 1);
+
+        $this->from('/checkout')->post('/checkout', $this->payload($token, 'antar', [
+            'customer_lat' => null,
+            'customer_lng' => null,
+            'customer_address_detail' => null,
         ]))
             ->assertRedirect('/checkout')
             ->assertSessionHasErrors([
-                'shipping_destination_id',
-                'shipping_courier',
-                'shipping_service',
+                'customer_lat',
+                'customer_lng',
+                'customer_address_detail',
             ]);
 
         Http::assertNothingSent();
         $this->assertSame(0, Order::count());
     }
 
-    public function test_checkout_rejects_empty_cart_before_calling_rajaongkir(): void
+    public function test_checkout_rejects_empty_cart_before_calling_ors(): void
     {
-        $this->fakeSuccessfulRate();
+        Http::fake();
         $token = $this->newToken();
 
         $this->from('/checkout')->post('/checkout', $this->payload($token))
@@ -235,9 +197,25 @@ class ShippingCheckoutTest extends TestCase
         $this->assertSame(0, Order::count());
     }
 
+    public function test_delivery_checkout_uses_fallback_when_ors_fails(): void
+    {
+        Http::fake([self::ORS_URL => Http::response([], 500)]);
+
+        $product = $this->createProduct(['base_price' => 30000]);
+        $token = $this->newToken();
+        $this->seedCart($product, 2);
+
+        $this->post('/checkout', $this->payload($token))->assertRedirect();
+
+        $order = Order::firstOrFail();
+        $this->assertGreaterThan(0.0, (float) $order->distance_km);
+        $this->assertSame(Order::DELIVERY_STATUS_WAITING, $order->delivery_status);
+        $this->assertSame(60000 + (int) $order->shipping_fee, (int) $order->total_amount);
+    }
+
     public function test_delivery_checkout_keeps_idempotency_for_double_submit(): void
     {
-        $this->fakeSuccessfulRate();
+        $this->fakeRoute(5.0, 15);
 
         $product = $this->createProduct();
         $token = $this->newToken();
@@ -253,16 +231,23 @@ class ShippingCheckoutTest extends TestCase
         $this->assertSame(1, Order::count());
     }
 
-    public function test_checkout_page_renders_with_zero_initial_shipping_and_token(): void
+    public function test_checkout_page_renders_shipping_map_and_new_fields(): void
     {
+        Http::fake();
+
         $product = $this->createProduct();
         $this->seedCart($product, 1);
 
         $this->get('/checkout')
             ->assertOk()
             ->assertSee('name="checkout_token"', false)
-            ->assertSee('name="shipping_destination_id"', false)
-            ->assertSee('name="shipping_service"', false)
-            ->assertSee('Rp 0');
+            ->assertSee('data-shipping-map', false)
+            ->assertSee('name="customer_lat"', false)
+            ->assertSee('name="customer_lng"', false)
+            ->assertSee('name="customer_address_detail"', false)
+            ->assertSee('Ongkir sesuai jarak tempuh')
+            ->assertDontSee('name="shipping_destination_id"', false)
+            ->assertDontSee('name="shipping_courier"', false)
+            ->assertDontSee('name="shipping_service"', false);
     }
 }
