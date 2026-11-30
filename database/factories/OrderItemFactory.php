@@ -18,6 +18,7 @@ class OrderItemFactory extends Factory
             'sweetness' => $this->faker->randomElement(['Normal', '50%', 'Less Sugar', 'No Sugar']),
             'note' => $this->faker->optional()->word(),
             'unit_price' => 25000,
+            'cost_price' => 12000,
         ];
     }
 }

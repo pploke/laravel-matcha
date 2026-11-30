@@ -65,7 +65,18 @@
                                 <tr>
                                     <td class="whitespace-nowrap font-semibold text-matcha-900">{{ $order->code }}</td>
                                     <td>{{ $order->customer_name }}</td>
-                                    <td>{{ $order->items_count ?? $order->item_count }} menu</td>
+                                    <td>
+                                        <div class="flex items-center gap-2">
+                                            <div class="flex -space-x-2">
+                                                @foreach ($order->items->take(3) as $item)
+                                                    <div class="h-9 w-9 overflow-hidden rounded-lg border-2 border-white bg-matcha-50">
+                                                        <x-drink-image :src="$item->product?->image" :alt="$item->product?->name ?? 'Menu'" :rounded="false" />
+                                                    </div>
+                                                @endforeach
+                                            </div>
+                                            <span class="text-xs font-semibold text-stone-600">{{ $order->items_count ?? $order->item_count }} menu</span>
+                                        </div>
+                                    </td>
                                     <td class="whitespace-nowrap">Rp {{ number_format((int) $order->total_amount, 0, ',', '.') }}</td>
                                     <td><x-status-badge :status="$order->order_status" /></td>
                                     <td>

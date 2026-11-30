@@ -53,8 +53,15 @@
                             @endphp
                             <tr data-kategori="{{ $tagOf($product) }}">
                                 <td>
-                                    <div class="font-semibold text-matcha-900">{{ $product->name }}</div>
-                                    <div class="max-w-xs truncate text-xs text-stone-500">{{ $product->description }}</div>
+                                    <div class="flex items-center gap-3">
+                                        <div class="h-12 w-12 shrink-0 overflow-hidden rounded-xl border border-matcha-100 bg-matcha-50">
+                                            <x-drink-image :src="$product->image" :tone="$product->getAttributes()['tone'] ?? $product->tone" :alt="$product->name" :rounded="false" />
+                                        </div>
+                                        <div class="min-w-0">
+                                            <div class="font-semibold text-matcha-900">{{ $product->name }}</div>
+                                            <div class="max-w-xs truncate text-xs text-stone-500">{{ $product->description }}</div>
+                                        </div>
+                                    </div>
                                 </td>
                                 <td>{{ $tagOf($product) }}</td>
                                 <td class="whitespace-nowrap">Rp {{ number_format((int) $product->base_price, 0, ',', '.') }}</td>

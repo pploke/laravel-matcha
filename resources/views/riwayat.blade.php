@@ -93,10 +93,15 @@
 
                     <ul class="mt-3 divide-y divide-matcha-100/70 text-sm">
                         @foreach ($order->items as $item)
-                            <li class="flex justify-between gap-3 py-2">
-                                <div>
-                                    <div class="font-semibold text-matcha-900">{{ $item->product?->name ?? 'Produk dihapus' }}</div>
-                                    <div class="text-xs text-stone-500">{{ $item->variant?->variant_name ?? 'Tanpa varian' }} · {{ $item->quantity }}x</div>
+                            <li class="flex items-center justify-between gap-3 py-2">
+                                <div class="flex min-w-0 items-center gap-2.5">
+                                    <div class="h-10 w-10 shrink-0 overflow-hidden rounded-lg bg-matcha-50">
+                                        <x-drink-image :src="$item->product?->image" :alt="$item->product?->name ?? 'Menu'" :rounded="false" />
+                                    </div>
+                                    <div class="min-w-0">
+                                        <div class="font-semibold text-matcha-900">{{ $item->product?->name ?? 'Produk dihapus' }}</div>
+                                        <div class="text-xs text-stone-500">{{ $item->variant?->variant_name ?? 'Tanpa varian' }} · {{ $item->quantity }}x</div>
+                                    </div>
                                 </div>
                                 <div class="shrink-0 font-semibold text-stone-700">Rp {{ number_format($item->subtotal, 0, ',', '.') }}</div>
                             </li>

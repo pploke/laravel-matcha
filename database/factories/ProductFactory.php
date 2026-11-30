@@ -13,7 +13,10 @@ class ProductFactory extends Factory
             'description' => $this->faker->sentence(),
             'base_price' => 25000,
             'cost_price' => 12000,
-            'image_url' => 'https://example.com/matcha.jpg',
+            'weight_grams' => 500,
+            // Kosong: resolver otomatis memakai foto di public/images/menu
+            // bila nama produk cocok, atau ilustrasi gelas jika tidak ada.
+            'image_url' => null,
             'is_active' => true,
         ];
     }

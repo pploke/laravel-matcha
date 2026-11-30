@@ -182,8 +182,13 @@
                     <tbody>
                         @forelse ($productsSold as $product)
                             <tr>
-                                <td class="font-semibold text-matcha-900">
-                                    {{ $product->product_name }}
+                                <td>
+                                    <div class="flex items-center gap-3">
+                                        <div class="h-11 w-11 shrink-0 overflow-hidden rounded-xl border border-matcha-100 bg-matcha-50">
+                                            <x-drink-image :src="$product->image_url ?? null" :alt="$product->product_name" :rounded="false" />
+                                        </div>
+                                        <span class="font-semibold text-matcha-900">{{ $product->product_name }}</span>
+                                    </div>
                                 </td>
 
                                 <td>{{ $product->variant_name ?? '-' }}</td>

@@ -44,8 +44,15 @@
                             @php($variant = $row['variant'])
                             <tr>
                                 <td>
-                                    <div class="font-semibold text-matcha-900">{{ $variant->product?->name ?? 'Produk dihapus' }}</div>
-                                    <div class="text-xs text-stone-500">{{ $variant->variant_name }}</div>
+                                    <div class="flex items-center gap-3">
+                                        <div class="h-11 w-11 shrink-0 overflow-hidden rounded-xl border border-matcha-100 bg-matcha-50">
+                                            <x-drink-image :src="$variant->product?->image" :alt="$variant->product?->name ?? 'Produk'" :rounded="false" />
+                                        </div>
+                                        <div>
+                                            <div class="font-semibold text-matcha-900">{{ $variant->product?->name ?? 'Produk dihapus' }}</div>
+                                            <div class="text-xs text-stone-500">{{ $variant->variant_name }}</div>
+                                        </div>
+                                    </div>
                                 </td>
                                 <td class="whitespace-nowrap">{{ $variant->stock }} pcs</td>
                                 <td class="whitespace-nowrap">{{ $row['threshold'] }} pcs</td>

@@ -149,7 +149,25 @@ class ProductController extends Controller
             'description' => ['nullable', 'string', 'max:2000'],
             'base_price' => ['required', 'numeric', 'min:0'],
             'cost_price' => ['required', 'numeric', 'min:0', 'lte:base_price'],
-            'image_url' => ['nullable', 'url', 'max:500'],
+            'image_url' => ['nullable', 'string', 'max:500', function (string $attribute, mixed $value, callable $fail) {
+                $value = trim((string) $value);
+
+                if ($value === '') {
+                    return;
+                }
+
+                if (preg_match('#^https?://#i', $value)) {
+                    if (! parse_url($value, PHP_URL_HOST)) {
+                        $fail('URL gambar tidak valid.');
+                    }
+
+                    return;
+                }
+
+                if (! preg_match('#^/?[A-Za-z0-9][A-Za-z0-9._/\-]*\.(jpg|jpeg|png|webp|gif|svg)$#i', $value)) {
+                    $fail('Gambar harus berupa path file (jpg, png, webp, gif, svg) atau URL http(s).');
+                }
+            }],
             'is_active' => ['nullable', 'boolean'],
             'min_threshold' => ['nullable', 'integer', 'min:0', 'max:100000'],
             'variants' => ['nullable', 'array'],
@@ -164,7 +182,7 @@ class ProductController extends Controller
             'cost_price.required' => 'Harga modal (HPP) wajib diisi agar laporan laba akurat.',
             'cost_price.numeric' => 'Harga modal (HPP) harus berupa angka.',
             'cost_price.lte' => 'Harga modal (HPP) tidak boleh lebih besar dari harga jual.',
-            'image_url.url' => 'URL gambar tidak valid.',
+            'image_url.string' => 'Path atau URL gambar tidak valid.',
             'variants.*.additional_price.numeric' => 'Harga tambahan varian harus berupa angka.',
             'variants.*.stock.integer' => 'Stok varian harus berupa bilangan bulat.',
         ]);

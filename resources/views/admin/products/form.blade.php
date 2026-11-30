@@ -59,10 +59,16 @@
                 </div>
 
                 <div class="sm:col-span-2">
-                    <label class="label-matcha" for="image_url">URL gambar (opsional)</label>
-                    <input id="image_url" name="image_url" type="url" value="{{ old('image_url', $product->image_url) }}"
-                        class="input-matcha" placeholder="https://...">
-                    <p class="mt-1 text-xs text-stone-500">Kosongkan untuk memakai ilustrasi gelas matcha bawaan.</p>
+                    <label class="label-matcha" for="image_url">Gambar produk (opsional)</label>
+                    <input id="image_url" name="image_url" type="text" value="{{ old('image_url', $product->image_url) }}"
+                        class="input-matcha" placeholder="images/menu/authentic-matcha-latte.jpg atau https://...">
+                    <p class="mt-1 text-xs text-stone-500">
+                        Isi path lokal di <code>public/</code> (mis. <code>images/menu/...</code>) atau URL gambar.
+                        Kosongkan untuk mencocokkan otomatis foto di <code>public/images/menu</code>.
+                    </p>
+                    <div class="mt-2 h-24 w-24 overflow-hidden rounded-xl border border-matcha-100 bg-matcha-50/60">
+                        <x-drink-image :src="old('image_url', $product->image_url)" :alt="old('name', $product->name)" />
+                    </div>
                 </div>
 
                 <div>

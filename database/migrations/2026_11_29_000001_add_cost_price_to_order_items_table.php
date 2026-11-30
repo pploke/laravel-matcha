@@ -16,9 +16,12 @@ return new class extends Migration
         });
 
         // Pesanan lama belum punya snapshot: isi dengan HPP produk saat ini (perkiraan terbaik).
-        DB::table('order_items')
-            ->join('products', 'products.id', '=', 'order_items.product_id')
-            ->update(['order_items.cost_price' => DB::raw('products.cost_price')]);
+        // Subquery correlated lebih portabel daripada JOIN UPDATE (SQLite tidak mendukungnya).
+        DB::table('order_items')->update([
+            'cost_price' => DB::raw(
+                '(SELECT products.cost_price FROM products WHERE products.id = order_items.product_id)'
+            ),
+        ]);
     }
 
     public function down(): void

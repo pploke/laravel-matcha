@@ -21,7 +21,12 @@ class DashboardController extends Controller
         $processing = Order::query()->where('order_status', Order::STATUS_PROCESSING)->count();
         $completed = Order::query()->where('order_status', Order::STATUS_COMPLETED)->count();
 
-        $recentOrders = Order::query()->withCount('items')->latest()->take(5)->get();
+        $recentOrders = Order::query()
+            ->withCount('items')
+            ->with('items.product')
+            ->latest()
+            ->take(5)
+            ->get();
 
         $newAlerts = $stockAlerts->sync();
 

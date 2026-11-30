@@ -4,6 +4,7 @@ namespace App\Models;
 
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
+use App\Support\MenuImage;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\Relations\HasOne;
 
@@ -50,20 +51,10 @@ class Product extends Model
         return $query->where('is_active', true);
     }
 
-    /** Ilustrasi pengganti kalau URL gambar masih placeholder (example.com). */
+    /** Path/URL gambar yang siap dipakai, lengkap dengan fallback foto menu. */
     public function getImageAttribute(): ?string
     {
-        if (! $this->image_url) {
-            return null;
-        }
-
-        $host = parse_url($this->image_url, PHP_URL_HOST);
-
-        if (! $host || $host === 'example.com' || str_ends_with($host, '.example.com')) {
-            return null;
-        }
-
-        return $this->image_url;
+        return MenuImage::resolve($this->image_url, $this->name);
     }
 
     /** Warna ilustrasi gelas matcha (mengikuti palet FE lama). */

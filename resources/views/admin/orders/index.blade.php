@@ -176,9 +176,14 @@
 
                     <ul class="mb-4 space-y-1 rounded-xl bg-matcha-50/70 p-3 text-xs text-stone-600">
                         @foreach ($order->items as $item)
-                            <li class="flex justify-between gap-2">
-                                <span>{{ $item->quantity }}× {{ $item->product?->name ?? 'Produk dihapus' }}
-                                    <span class="text-stone-400">({{ $item->variant?->variant_name ?? 'tanpa varian' }})</span></span>
+                            <li class="flex items-center justify-between gap-2">
+                                <span class="flex min-w-0 items-center gap-2">
+                                    <span class="h-9 w-9 shrink-0 overflow-hidden rounded-lg bg-matcha-50">
+                                        <x-drink-image :src="$item->product?->image" :alt="$item->product?->name ?? 'Menu'" :rounded="false" />
+                                    </span>
+                                    <span class="truncate">{{ $item->quantity }}× {{ $item->product?->name ?? 'Produk dihapus' }}
+                                        <span class="text-stone-400">({{ $item->variant?->variant_name ?? 'tanpa varian' }})</span></span>
+                                </span>
                                 <span class="shrink-0">Rp {{ number_format($item->subtotal, 0, ',', '.') }}</span>
                             </li>
                         @endforeach

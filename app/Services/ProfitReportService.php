@@ -84,10 +84,11 @@ class ProfitReportService
             ->where('orders.order_status', Order::STATUS_COMPLETED)
             ->when($from, fn ($q) => $q->where('orders.completed_at', '>=', $from))
             ->when($to, fn ($q) => $q->where('orders.completed_at', '<=', $to))
-            ->groupBy('products.id', 'products.name')
+            ->groupBy('products.id', 'products.name', 'products.image_url')
             ->selectRaw('
                 products.id,
                 products.name,
+                products.image_url,
                 SUM(order_items.quantity) AS units,
                 SUM(order_items.quantity * order_items.unit_price) AS revenue,
                 SUM(order_items.quantity * order_items.cost_price) AS cogs

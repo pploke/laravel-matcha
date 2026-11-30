@@ -66,6 +66,7 @@ class SalesReportService
             ->select(
                 'products.id as product_id',
                 'products.name as product_name',
+                'products.image_url as image_url',
                 'product_variants.id as variant_id',
                 'product_variants.variant_name as variant_name',
                 DB::raw('SUM(order_items.quantity) as quantity_sold')
@@ -73,6 +74,7 @@ class SalesReportService
             ->groupBy(
                 'products.id',
                 'products.name',
+                'products.image_url',
                 'product_variants.id',
                 'product_variants.variant_name'
             )

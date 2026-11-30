@@ -67,17 +67,22 @@
             <h2 class="mb-3 text-sm font-bold text-matcha-900">Item Pesanan</h2>
             <ul class="divide-y divide-matcha-100/70 text-sm">
                 @foreach ($order->items as $item)
-                    <li class="flex justify-between gap-3 py-3">
-                        <div>
-                            <div class="font-semibold text-matcha-900">{{ $item->product?->name ?? 'Produk dihapus' }}</div>
-                            <div class="text-xs text-stone-500">
-                                {{ $item->variant?->variant_name ?? 'Tanpa varian' }}
-                                @if ($item->sweetness) · Gula: {{ $item->sweetness }} @endif
-                                · {{ $item->quantity }} × {{ $money($item->unit_price) }}
+                    <li class="flex items-center justify-between gap-3 py-3">
+                        <div class="flex min-w-0 items-center gap-3">
+                            <div class="h-11 w-11 shrink-0 overflow-hidden rounded-xl border border-matcha-100 bg-matcha-50">
+                                <x-drink-image :src="$item->product?->image" :alt="$item->product?->name ?? 'Menu'" :rounded="false" />
                             </div>
-                            @if ($item->note)
-                                <div class="mt-0.5 text-xs italic text-stone-500">Catatan: {{ $item->note }}</div>
-                            @endif
+                            <div class="min-w-0">
+                                <div class="font-semibold text-matcha-900">{{ $item->product?->name ?? 'Produk dihapus' }}</div>
+                                <div class="text-xs text-stone-500">
+                                    {{ $item->variant?->variant_name ?? 'Tanpa varian' }}
+                                    @if ($item->sweetness) · Gula: {{ $item->sweetness }} @endif
+                                    · {{ $item->quantity }} × {{ $money($item->unit_price) }}
+                                </div>
+                                @if ($item->note)
+                                    <div class="mt-0.5 text-xs italic text-stone-500">Catatan: {{ $item->note }}</div>
+                                @endif
+                            </div>
                         </div>
                         <div class="shrink-0 font-semibold text-stone-700">{{ $money($item->subtotal) }}</div>
                     </li>

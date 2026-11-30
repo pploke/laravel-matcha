@@ -143,7 +143,14 @@
                     <tbody>
                         @forelse ($report['products'] as $row)
                             <tr>
-                                <td class="font-semibold text-matcha-900">{{ $row->name }}</td>
+                                <td>
+                                    <div class="flex items-center gap-3">
+                                        <div class="h-11 w-11 shrink-0 overflow-hidden rounded-xl border border-matcha-100 bg-matcha-50">
+                                            <x-drink-image :src="$row->image_url ?? null" :alt="$row->name" :rounded="false" />
+                                        </div>
+                                        <span class="font-semibold text-matcha-900">{{ $row->name }}</span>
+                                    </div>
+                                </td>
                                 <td class="whitespace-nowrap">{{ number_format($row->units, 0, ',', '.') }} item</td>
                                 <td class="whitespace-nowrap">{{ $rp($row->revenue) }}</td>
                                 <td class="whitespace-nowrap">{{ $rp($row->cogs) }}</td>

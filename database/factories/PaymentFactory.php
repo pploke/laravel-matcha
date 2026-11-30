@@ -18,6 +18,7 @@ class PaymentFactory extends Factory
             'midtrans_order_id' => 'MID-' . strtoupper(Str::random(8)),
             'transaction_id' => 'TRX-' . $this->faker->unique()->numerify('######'),
             'transaction_status' => 'settlement',
+            'payment_status' => 'PAID',
             'fraud_status' => 'accept',
             'payment_type' => 'gopay',
             'gross_amount' => $gross,

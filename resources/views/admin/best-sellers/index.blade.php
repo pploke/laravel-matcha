@@ -86,7 +86,14 @@
                                         <span class="pl-2 font-semibold text-stone-500">{{ $rank }}</span>
                                     @endif
                                 </td>
-                                <td class="font-semibold text-matcha-900">{{ $row->name }}</td>
+                                <td>
+                                    <div class="flex items-center gap-3">
+                                        <div class="h-11 w-11 shrink-0 overflow-hidden rounded-xl border border-matcha-100 bg-matcha-50">
+                                            <x-drink-image :src="$row->image_url ?? null" :alt="$row->name" :rounded="false" />
+                                        </div>
+                                        <span class="font-semibold text-matcha-900">{{ $row->name }}</span>
+                                    </div>
+                                </td>
                                 <td class="whitespace-nowrap font-semibold">{{ number_format($row->total_sold, 0, ',', '.') }} item</td>
                                 <td class="whitespace-nowrap">{{ number_format($row->order_count, 0, ',', '.') }} pesanan</td>
                                 <td class="whitespace-nowrap">Rp {{ number_format($row->revenue, 0, ',', '.') }}</td>
