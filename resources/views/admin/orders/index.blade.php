@@ -60,6 +60,9 @@
                                     <i class="bi {{ $order->delivery_type === 'ambil' ? 'bi-bag-check' : 'bi-bicycle' }}"></i>
                                     {{ $order->delivery_type === 'ambil' ? 'Ambil sendiri' : 'Diantar' }}
                                 </span>
+                                @if ($order->delivery_type === 'antar')
+                                    <div class="mt-0.5 text-[10px] text-stone-500">{{ $order->delivery_status_label }}</div>
+                                @endif
                             </td>
                             <td>
                                 <span class="inline-flex items-center gap-1 text-xs font-semibold text-stone-700">
