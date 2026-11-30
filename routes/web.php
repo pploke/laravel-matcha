@@ -1,5 +1,6 @@
 <?php
 
+use App\Http\Controllers\Admin\BestSellerController;
 use App\Http\Controllers\Admin\DashboardController;
 use App\Http\Controllers\Admin\ExpenseController;
 use App\Http\Controllers\Admin\ReportController;
@@ -126,6 +127,8 @@ Route::prefix('admin')
             ->name('reports.weekly');
         Route::get('/laporan-penjualan/bulanan', [ReportController::class, 'monthly'])
             ->name('reports.monthly');
+        Route::get('/produk-terlaris', [BestSellerController::class, 'index'])
+            ->name('best-sellers.index');
         Route::get('/pengeluaran', [ExpenseController::class, 'index'])->name('expenses.index');
         Route::get('/pengeluaran/create', [ExpenseController::class, 'create'])->name('expenses.create');
         Route::post('/pengeluaran', [ExpenseController::class, 'store'])->name('expenses.store');
