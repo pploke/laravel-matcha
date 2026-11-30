@@ -17,6 +17,7 @@ class OrderItem extends Model
         'sweetness',
         'note',
         'unit_price',
+        'cost_price',
     ];
 
     protected function casts(): array
@@ -24,6 +25,7 @@ class OrderItem extends Model
         return [
             'quantity' => 'integer',
             'unit_price' => 'integer',
+            'cost_price' => 'integer',
         ];
     }
 
@@ -40,6 +42,12 @@ class OrderItem extends Model
     public function variant(): BelongsTo
     {
         return $this->belongsTo(ProductVariant::class, 'product_variant_id');
+    }
+
+    /** Total HPP baris ini (snapshot HPP x jumlah). */
+    public function getTotalCostAttribute(): int
+    {
+        return (int) $this->cost_price * (int) $this->quantity;
     }
 
     public function getSubtotalAttribute(): int

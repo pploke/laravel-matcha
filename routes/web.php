@@ -3,6 +3,7 @@
 use App\Http\Controllers\Admin\BestSellerController;
 use App\Http\Controllers\Admin\DashboardController;
 use App\Http\Controllers\Admin\ExpenseController;
+use App\Http\Controllers\Admin\ProfitReportController;
 use App\Http\Controllers\Admin\ReportController;
 use App\Http\Controllers\Admin\OrderController as AdminOrderController;
 use App\Http\Controllers\Admin\ProductController as AdminProductController;
@@ -129,6 +130,8 @@ Route::prefix('admin')
             ->name('reports.monthly');
         Route::get('/produk-terlaris', [BestSellerController::class, 'index'])
             ->name('best-sellers.index');
+        Route::get('/laporan-laba', [ProfitReportController::class, 'index'])
+            ->name('profit.index');
         Route::get('/pengeluaran', [ExpenseController::class, 'index'])->name('expenses.index');
         Route::get('/pengeluaran/create', [ExpenseController::class, 'create'])->name('expenses.create');
         Route::post('/pengeluaran', [ExpenseController::class, 'store'])->name('expenses.store');
