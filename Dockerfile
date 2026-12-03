@@ -20,15 +20,12 @@ RUN curl -fsSL https://deb.nodesource.com/setup_20.x | bash - \
     && apt-get install -y nodejs \
     && rm -rf /var/lib/apt/lists/*
 
-# Set Apache Document Root ke folder public Laravel
-ENV APACHE_DOCUMENT_ROOT /var/www/html/public
-RUN sed -ri -e 's!/var/www/html!${APACHE_DOCUMENT_ROOT}!g' /etc/apache2/sites-available/*.conf
-RUN sed -ri -e 's!/var/www/!${APACHE_DOCUMENT_ROOT}!g' /etc/apache2/apache2.conf
+# Set Apache Document Root ke folder public Laravel & aktifkan .htaccess
+ENV APACHE_DOCUMENT_ROOT=/var/www/html/public
+RUN sed -ri "s!/var/www/html!${APACHE_DOCUMENT_ROOT}!g" /etc/apache2/sites-available/*.conf /etc/apache2/apache2.conf \
+    && sed -ri "/<Directory ${APACHE_DOCUMENT_ROOT}>/,/<\/Directory>/ s/AllowOverride None/AllowOverride All/" /etc/apache2/apache2.conf
 
-# Izinkan .htaccess Laravel dibaca
-RUN sed -ri '/<Directory \$\{APACHE_DOCUMENT_ROOT\}>/,/<\/Directory>/ s/AllowOverride None/AllowOverride All/' /etc/apache2/apache2.conf
-
-# Port default (akan ikut disesuaikan lagi oleh entrypoint.sh sesuai ENV PORT Render)
+# Port default (akan ikut disesuaikan oleh entrypoint.sh sesuai ENV PORT bila tersedia)
 RUN sed -ri -e 's/^Listen 80$/Listen 8000/' /etc/apache2/ports.conf \
     && sed -ri -e 's/<VirtualHost \*:80>/<VirtualHost *:8000>/' /etc/apache2/sites-available/*.conf
 
@@ -46,10 +43,12 @@ RUN npm ci
 
 COPY . .
 
-RUN npm run build \
-    && composer dump-autoload --optimize
+RUN mkdir -p storage/framework/cache storage/framework/sessions storage/framework/views bootstrap/cache \
+    && npm run build \
+    && composer dump-autoload --optimize \
+    && chown -R www-data:www-data storage bootstrap/cache
 
-# Entrypoint memperbaiki ownership & port Apache sebelum server jalan
+# Entrypoint menyesuaikan port & ownership sebelum server jalan
 COPY docker/entrypoint.sh /usr/local/bin/entrypoint.sh
 RUN chmod +x /usr/local/bin/entrypoint.sh
 ENTRYPOINT ["/usr/local/bin/entrypoint.sh"]
