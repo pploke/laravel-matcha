@@ -44,18 +44,18 @@ class MenuImage
         $files = self::menuFiles();
 
         if (isset($files[$slug])) {
-            return asset('images/menu/'.$files[$slug]);
+            return asset('images/menu/' . $files[$slug]);
         }
 
         $matches = array_keys(array_filter(
             $files,
-            fn (string $file) => str_contains($slug, $file),
+            fn(string $file) => str_contains($slug, $file),
             ARRAY_FILTER_USE_KEY
         ));
 
-        usort($matches, fn (string $a, string $b) => strlen($b) <=> strlen($a));
+        usort($matches, fn(string $a, string $b) => strlen($b) <=> strlen($a));
 
-        return $matches ? asset('images/menu/'.$files[$matches[0]]) : null;
+        return $matches ? asset('images/menu/' . $files[$matches[0]]) : null;
     }
 
     private static function fromSource(string $source): ?string
@@ -65,7 +65,7 @@ class MenuImage
         }
 
         if (preg_match('#^(https?:)?//#', $source)) {
-            $url = str_starts_with($source, '//') ? 'https:'.$source : $source;
+            $url = str_starts_with($source, '//') ? 'https:' . $source : $source;
             $host = (string) parse_url($url, PHP_URL_HOST);
 
             if ($host === '' || preg_match('/(^|\.)example\.(com|org|net)$/i', $host)) {
@@ -77,7 +77,7 @@ class MenuImage
 
         $clean = ltrim($source, '/');
 
-        foreach ([$clean, 'public/'.$clean, 'storage/'.$clean] as $candidate) {
+        foreach ([$clean, 'public/' . $clean, 'storage/' . $clean] as $candidate) {
             if (file_exists(public_path($candidate))) {
                 return asset($candidate);
             }
@@ -94,9 +94,16 @@ class MenuImage
         }
 
         $files = [];
-        $paths = glob(public_path('images/menu/*.{jpg,jpeg,png,webp}'), GLOB_BRACE) ?: [];
+        $allowed = ['jpg', 'jpeg', 'png', 'webp'];
+        $paths = glob(public_path('images/menu/*')) ?: [];
 
         foreach ($paths as $path) {
+            $ext = strtolower(pathinfo($path, PATHINFO_EXTENSION));
+
+            if (! is_file($path) || ! in_array($ext, $allowed, true)) {
+                continue;
+            }
+
             $files[Str::slug(pathinfo($path, PATHINFO_FILENAME))] = basename($path);
         }
 
